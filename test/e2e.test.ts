@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -92,4 +100,35 @@ test("fails a package when the registry sends other bytes", {
     report.packages[0]?.findings[0]?.title,
     "The registry sent a file with a different hash",
   );
+});
+
+test("makes a new cached image when the image is damaged", { skip, timeout: 900_000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), "airlock-home-"));
+  const before = process.env.AIRLOCK_HOME;
+  process.env.AIRLOCK_HOME = home;
+  try {
+    const images = join(home, "images");
+    const run = async () => {
+      const steps: string[] = [];
+      const report = await scanHere({
+        packages: [{ spec: "is-number@7.0.0" }],
+        onStep: (s) => steps.push(s),
+      });
+      assert.equal(report.verdict, "clean", steps.join("\n"));
+      return steps;
+    };
+    assert.ok((await run()).some((s) => s.startsWith("Preparing the cached Linux image")));
+    const [image] = readdirSync(images).filter((f) => f.endsWith(".img"));
+    assert.ok(image);
+    writeFileSync(join(images, `${image}.999999999.1.tmp`), "left by a stopped build");
+    const fd = openSync(join(images, image), "r+");
+    writeSync(fd, new Uint8Array(65536), 0, 65536, 0);
+    closeSync(fd);
+    const steps = await run();
+    assert.ok(steps.includes("The cached Linux image failed its check. Airlock makes a new one."));
+    assert.deepEqual(readdirSync(images), [image]);
+  } finally {
+    if (before === undefined) delete process.env.AIRLOCK_HOME;
+    else process.env.AIRLOCK_HOME = before;
+  }
 });
