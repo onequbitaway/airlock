@@ -188,7 +188,7 @@ export async function check(locked: LockedPackage[]): Promise<Checked> {
       Object.assign(p, { verdict: r.verdict, source: "local", ...(details && { details }) });
     }
   };
-  const tarballs = packages.filter((p) => p.file && !p.verdict);
+  const tarballs = packages.filter((p) => p.file && !p.unchecked && !p.verdict);
   const hints = registry.map(scanPackage);
   if (tarballs.length) {
     log(
@@ -206,6 +206,7 @@ export async function check(locked: LockedPackage[]): Promise<Checked> {
 
   const unknown = registry.filter((p) => !p.verdict);
   const checked = packages.length - unknown.length - packages.filter((p) => p.unchecked).length;
+  const here = packages.filter((p) => p.unchecked !== "platform");
   log(`${packages.length} packages. ${checked} known. ${unknown.length} to scan.`);
 
   let session: NewSession | undefined;
@@ -263,14 +264,15 @@ export async function check(locked: LockedPackage[]): Promise<Checked> {
     }
   }
   if (dirty) writeCache(cache);
-  for (const p of packages.filter((p) => p.unchecked)) {
+  for (const p of here.filter((p) => p.unchecked)) {
     log(`NOT CHECKED  ${p.name} (${p.unchecked === "git" ? "from Git" : "from a URL"})`);
   }
   for (const p of packages.filter((p) => p.verdict && p.verdict !== "clean")) {
     log(`${p.verdict?.toUpperCase()}  ${specOf(p)}`);
   }
   const verdicts = [
-    ...packages.map((p) => p.verdict ?? "review"),
+    // The package manager does not install a package for another platform, so it cannot harm this computer.
+    ...here.map((p) => p.verdict ?? "review"),
     ...reports.map((r) => r.verdict),
   ];
   return { verdict: worst(verdicts), url };

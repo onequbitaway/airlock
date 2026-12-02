@@ -7,8 +7,11 @@ export interface LockedPackage {
   integrity: string;
   /** For a local tarball: its path, from the directory of the lockfile. */
   file?: string;
-  /** Set when Airlock cannot scan the package: it comes from Git or from a URL that is not the registry. */
-  unchecked?: "git" | "url";
+  /**
+   * Set when Airlock does not scan the package: it comes from Git or from a URL that is not the
+   * registry, or it is for another platform and the package manager does not install it here.
+   */
+  unchecked?: "git" | "url" | "platform";
   /** Default npm. */
   ecosystem?: EcosystemName;
   /** PyPI: all hashes that the lockfile allows, as `sha256:<hex>`. */
@@ -28,13 +31,13 @@ function matchesConstraint(list: string[] | undefined, actual: string): boolean 
   return !pos.length || pos.includes(actual);
 }
 
-/** Whether a locked package's `os` and `cpu` fields allow installing on this machine. */
+/** Whether a locked package's `os` and `cpu` fields allow installing it on a computer with one of `archs`. */
 export function matchesPlatform(
   pkg: Pick<LockedPackage, "os" | "cpu">,
   platform: string = process.platform,
-  arch: string = process.arch,
+  archs: string[] = [process.arch],
 ): boolean {
-  return matchesConstraint(pkg.os, platform) && matchesConstraint(pkg.cpu, arch);
+  return matchesConstraint(pkg.os, platform) && archs.some((a) => matchesConstraint(pkg.cpu, a));
 }
 
 function yamlList(block: string, field: string): string[] | undefined {

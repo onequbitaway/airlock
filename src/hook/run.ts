@@ -23,6 +23,7 @@ import {
 } from "./lockfiles.ts";
 import { MANAGERS } from "./managers.ts";
 import { plan, type Tool } from "./plan.ts";
+import { hostArchs, platformOverride } from "./platform.ts";
 
 export const SHIMS = join(HOME, "bin");
 const BLOCK: Verdict[] = ["malicious", "suspicious"];
@@ -164,11 +165,23 @@ export async function run(tool: Tool, args: string[]): Promise<number> {
     }
     if (existsSync(lockfile)) {
       const parsed = withFiles(m.parse(readFileSync(lockfile, "utf8")), p.root);
-      const forced = args.includes("--force") || args.includes("-f");
-      locked = forced ? parsed : parsed.filter((pkg) => matchesPlatform(pkg));
-      const skipped = parsed.length - locked.length;
-      if (skipped > 0) {
-        log(`Skipped ${skipped} package${skipped === 1 ? "" : "s"} for other platforms.`);
+      const why = platformOverride(args, [...new Set([p.base, p.root])]);
+      const archs = hostArchs();
+      locked = parsed.map((pkg) =>
+        why || matchesPlatform(pkg, process.platform, archs)
+          ? pkg
+          : { ...pkg, unchecked: "platform" as const },
+      );
+      const skipped = locked.filter((pkg) => pkg.unchecked === "platform");
+      if (why && parsed.some((pkg) => !matchesPlatform(pkg, process.platform, archs))) {
+        log(`Airlock scans the packages for all platforms because of ${why}.`);
+      }
+      if (skipped.length) {
+        const names = skipped.slice(0, 3).map((pkg) => pkg.name);
+        const more = skipped.length > 3 ? ` and ${skipped.length - 3} more` : "";
+        log(
+          `Not scanned: ${skipped.length} package${skipped.length === 1 ? "" : "s"} for other platforms, which ${tool} does not install here (${names.join(", ")}${more}).`,
+        );
       }
       const pkg = join(p.root, "package.json");
       if (!parsed.length && existsSync(pkg) && dependencySpecs(pkg).length) {

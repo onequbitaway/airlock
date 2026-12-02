@@ -267,15 +267,15 @@ packages:
 `;
   const parsed = parsePnpmLock(pnpm);
   assert.deepEqual(
-    parsed.filter((p) => matchesPlatform(p, "darwin", "arm64")).map((p) => p.name),
+    parsed.filter((p) => matchesPlatform(p, "darwin", ["arm64"])).map((p) => p.name),
     ["@esbuild/darwin-arm64", "is-number"],
   );
   assert.deepEqual(
-    parsed.filter((p) => matchesPlatform(p, "win32", "x64")).map((p) => p.name),
+    parsed.filter((p) => matchesPlatform(p, "win32", ["x64"])).map((p) => p.name),
     ["@esbuild/win32-x64", "is-number"],
   );
-  assert.equal(matchesPlatform({ os: ["!win32"] }, "darwin", "arm64"), true);
-  assert.equal(matchesPlatform({ os: ["!win32"] }, "win32", "x64"), false);
+  assert.equal(matchesPlatform({ os: ["!win32"] }, "darwin", ["arm64"]), true);
+  assert.equal(matchesPlatform({ os: ["!win32"] }, "win32", ["x64"]), false);
 
   const npm = JSON.stringify({
     lockfileVersion: 3,
@@ -291,7 +291,7 @@ packages:
   });
   assert.deepEqual(
     parseNpmLock(npm)
-      .filter((p) => matchesPlatform(p, "darwin", "arm64"))
+      .filter((p) => matchesPlatform(p, "darwin", ["arm64"]))
       .map((p) => p.name),
     ["is-number"],
   );

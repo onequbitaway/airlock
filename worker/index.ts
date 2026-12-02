@@ -88,7 +88,7 @@ function checkPackages(value: unknown): SessionPackage[] {
       (integrity === undefined || (typeof integrity === "string" && INTEGRITY.test(integrity))) &&
       (verdict === undefined || VERDICTS.includes(verdict)) &&
       (source === undefined || source === "local" || source === "server") &&
-      (unchecked === undefined || unchecked === "git" || unchecked === "url") &&
+      (unchecked === undefined || ["git", "url", "platform"].includes(unchecked)) &&
       (ecosystem === undefined ||
         ["npm", "pypi", "sh", "go", "cargo", "gem", "vsix"].includes(ecosystem)) &&
       (spec === undefined || (typeof spec === "string" && spec.length <= 512)) &&
