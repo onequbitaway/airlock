@@ -92,6 +92,16 @@ Airlock also controls the network of the machine:
 The browser gets the packages from the registry with `fetch()`, because the npm registry lets each website do this.
 The download hosts do not, thus the server relays the connections to them, and only to them.
 
+### The cached Linux image
+
+When the scan runs in Node.js, Airlock installs the tools one time into a Linux disk image in `~/.airlock/images`.
+Each scan starts from a copy of this image in memory, so a scan does not change the image.
+
+- Airlock makes a new image when unkernel, the Alpine image or the tools change, and when the image is 14 days old.
+- Before it uses an image, Airlock starts it one time to make sure that it is complete. If the image is damaged, Airlock makes a new one.
+- If Airlock cannot make an image, for example with no network, it uses the old image or installs the tools in the scan. It tries again after 10 minutes.
+- Airlock removes parts of interrupted builds and images that no scan used for 30 days.
+
 ## The shared cache
 
 The Airlock server keeps a verdict for each package hash.
@@ -201,15 +211,19 @@ These settings cause this:
 
 ## Settings
 
-| Variable                 | Function                                                                                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AIRLOCK_SERVER`         | The Airlock server. The default is `http://localhost:8787`.                                                                                               |
-| `AIRLOCK_OPEN`           | When to open the report: `always` (the default), `needed` (only when there is a scan) or `never`. With `never`, the scan runs in Node.js with no browser. |
-| `AIRLOCK_FORCE=1`        | Runs the command, also when a package is malicious or suspicious.                                                                                         |
-| `AIRLOCK_SKIP=1`         | Runs the package manager with no check.                                                                                                                   |                                                                                                                          | `AIRLOCK_PUBLIC_KEY` | The public key of the trusted scanner. With it, Airlock accepts only signed verdicts from the server. |
-| `AIRLOCK_TRUST_SERVER=0` | Does not use verdicts from the server. Airlock scans each unknown package itself.                                                                         |
-| `AIRLOCK_NODE`           | The Node.js that the shims use. The default is the Node.js that ran `init`.                                                                               |
-| `AIRLOCK_HOME`           | The directory for the shims and the local cache. The default is `~/.airlock`.                                                                             | When the `CI` variable is set, Airlock does not open a browser, and it does not ask questions. The scan runs in Node.js. |
+| Variable                   | Function                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AIRLOCK_SERVER`           | The Airlock server. The default is `http://localhost:8787`.                                                                                               |
+| `AIRLOCK_OPEN`             | When to open the report: `always` (the default), `needed` (only when there is a scan) or `never`. With `never`, the scan runs in Node.js with no browser. |
+| `AIRLOCK_FORCE=1`          | Runs the command, also when a package is malicious or suspicious.                                                                                         |
+| `AIRLOCK_SKIP=1`           | Runs the package manager with no check.                                                                                                                   |     | `AIRLOCK_PUBLIC_KEY` | The public key of the trusted scanner. With it, Airlock accepts only signed verdicts from the server. |
+| `AIRLOCK_TRUST_SERVER=0`   | Does not use verdicts from the server. Airlock scans each unknown package itself.                                                                         |
+| `AIRLOCK_NODE`             | The Node.js that the shims use. The default is the Node.js that ran `init`.                                                                               |
+| `AIRLOCK_HOME`             | The directory for the shims and the local cache. The default is `~/.airlock`.                                                                             |
+| `AIRLOCK_NO_IMAGE_CACHE=1` | Does not use the cached Linux image. Each scan installs the tools again.                                                                                  |
+| `AIRLOCK_WORKERS`          | The number of Linux machines for a large npm scan. The default is 1 to 4, from the number of CPUs.                                                        |
+
+When the `CI` variable is set, Airlock does not open a browser, and it does not ask questions. The scan runs in Node.js.
 
 ## Commands
 
