@@ -35,7 +35,7 @@ async function scanFixtures(...names: string[]) {
 }
 
 test("scans each package alone and catches each fixture", { skip, timeout: 900_000 }, async () => {
-  const pkg = await scanFixtures("evil-pkg", "worm-pkg", "sneaky-pkg");
+  const pkg = await scanFixtures("evil-pkg", "worm-pkg", "sneaky-pkg", "mac-pkg");
 
   const evil = pkg("airlock-evil-fixture");
   assert.equal(evil.verdict, "malicious", evil.titles.join("\n"));
@@ -68,6 +68,10 @@ test("scans each package alone and catches each fixture", { skip, timeout: 900_0
     !sneaky.titles.some((t) => t.startsWith("load: Read the fake AWS")),
     sneaky.titles.join("\n"),
   );
+
+  const mac = pkg("airlock-mac-fixture");
+  assert.equal(mac.verdict, "malicious", mac.titles.join("\n"));
+  mac.has(/^install: Sent the fake AWS .* to collector\.example$/);
 
   const plain = pkg("is-number");
   assert.deepEqual(plain.findings, []);
