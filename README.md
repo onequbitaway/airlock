@@ -338,6 +338,21 @@ To put the server on Cloudflare:
    npm run deploy
    ```
 
+## Speed
+
+These times are for a scan in Node.js with no cache hit, on an Apple M5 Pro with 48 GB (Node.js 26, unkernel 0.2.0).
+"Cold" is the first scan, which makes the cached Linux image. "Warm" is a later scan.
+The `vite@6.0.0` lockfile has 60 packages. 13 of them install on a Mac with Apple silicon.
+
+| Scan                           | Before #7                                 | Now, cold | Now, warm                     |
+| ------------------------------ | ----------------------------------------- | --------- | ----------------------------- |
+| `is-number` (1 package)        | 24 s                                      | 17 s      | 1.3 s                         |
+| vite, 13 packages for this Mac | 130 s                                     | 32 s      | 16 s                          |
+| vite, all 60 packages          | Failed: no space in the guest after 188 s | n/a       | 16–19 s (4 parallel machines) |
+
+To measure, run `node scripts/bench.ts <package-lock.json>`.
+Add `--all` to scan the packages for all platforms, and `--runs N` to scan more than one time.
+
 ## Limits
 
 Airlock finds much malware, but it cannot find all malware.
