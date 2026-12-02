@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseBunLock, parseNpmLock, parsePnpmLock, parseYarnLock } from "../src/hook/lockfiles.ts";
+import {
+  matchesPlatform,
+  parseBunLock,
+  parseNpmLock,
+  parsePnpmLock,
+  parseYarnLock,
+} from "../src/hook/lockfiles.ts";
 
 const MS =
   "sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==";
@@ -236,5 +242,57 @@ test("reads go.sum, Cargo.lock and Gemfile.lock", async () => {
       { ecosystem: "gem", name: "rake", version: "13.2.1", integrity: `sha256:${H}` },
       { ecosystem: "gem", name: "nokogiri", version: "1.16.0", integrity: "" },
     ],
+  );
+});
+
+test("reads os and cpu constraints and filters by platform", () => {
+  const pnpm = `lockfileVersion: '9.0'
+
+packages:
+
+  '@esbuild/darwin-arm64@0.25.0':
+    resolution: {integrity: ${IS}}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@esbuild/win32-x64@0.25.0':
+    resolution: {integrity: ${MS}}
+    cpu:
+      - x64
+    os:
+      - win32
+
+  is-number@7.0.0:
+    resolution: {integrity: ${IS}}
+`;
+  const parsed = parsePnpmLock(pnpm);
+  assert.deepEqual(
+    parsed.filter((p) => matchesPlatform(p, "darwin", "arm64")).map((p) => p.name),
+    ["@esbuild/darwin-arm64", "is-number"],
+  );
+  assert.deepEqual(
+    parsed.filter((p) => matchesPlatform(p, "win32", "x64")).map((p) => p.name),
+    ["@esbuild/win32-x64", "is-number"],
+  );
+  assert.equal(matchesPlatform({ os: ["!win32"] }, "darwin", "arm64"), true);
+  assert.equal(matchesPlatform({ os: ["!win32"] }, "win32", "x64"), false);
+
+  const npm = JSON.stringify({
+    lockfileVersion: 3,
+    packages: {
+      "node_modules/@esbuild/linux-x64": {
+        version: "0.25.0",
+        integrity: MS,
+        os: ["linux"],
+        cpu: ["x64"],
+      },
+      "node_modules/is-number": { version: "7.0.0", integrity: IS },
+    },
+  });
+  assert.deepEqual(
+    parseNpmLock(npm)
+      .filter((p) => matchesPlatform(p, "darwin", "arm64"))
+      .map((p) => p.name),
+    ["is-number"],
   );
 });

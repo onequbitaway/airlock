@@ -22,16 +22,29 @@ const STRACE_CALLS = "execve,openat,renameat,renameat2,clone,clone3,fork,vfork";
  */
 export const RUNNER_SCRIPT = `#!/bin/sh
 trace=$1 script=$2 exitfile=$3 limit=$4
+mkdir -p "$(dirname "$trace")"
+cat > "$script"
+chmod 644 "$script"
 before=" $(ls /proc | grep -E '^[0-9]+$' | tr '\\n' ' ') "
-strace -f -ff -y -qq -s 512 -e trace=${STRACE_CALLS} -o "$trace" su-exec ${USER} sh "$script" &
+strace --seccomp-bpf -f -ff -y -qq -s 512 -e trace=${STRACE_CALLS} -o "$trace" su-exec ${USER} sh "$script" </dev/null &
 tracer=$!
 n=0
-while [ ! -f "$exitfile" ] && [ $n -lt $((limit * 5)) ]; do sleep 0.2; n=$((n + 1)); done
-sleep 1
-for p in $(ls /proc | grep -E '^[0-9]+$'); do
-  case "$before" in *" $p "*) continue ;; esac
-  [ "$p" = "$$" ] || [ "$p" = "$tracer" ] || kill -9 "$p" 2>/dev/null
+max=$((limit * 20))
+while [ ! -f "$exitfile" ] && [ $n -lt $max ] && kill -0 "$tracer" 2>/dev/null; do
+  sleep 0.05
+  n=$((n + 1))
 done
+g=0
+while [ $g -lt 20 ] && kill -0 "$tracer" 2>/dev/null; do
+  sleep 0.05
+  g=$((g + 1))
+done
+if [ ! -f "$exitfile" ] || kill -0 "$tracer" 2>/dev/null; then
+  for p in $(ls /proc | grep -E '^[0-9]+$'); do
+    case "$before" in *" $p "*) continue ;; esac
+    [ "$p" = "$$" ] || [ "$p" = "$tracer" ] || kill -9 "$p" 2>/dev/null
+  done
+fi
 wait "$tracer" 2>/dev/null
 cat "$exitfile" 2>/dev/null || echo timeout
 `;

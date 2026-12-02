@@ -16,7 +16,6 @@ import {
 import { LOCAL_DIR } from "../core/guest.ts";
 import { type Report, RULES_VERSION, type Verdict, worst } from "../core/report.ts";
 import { verifyVerdict } from "../core/sign.ts";
-import { scanHere } from "../node.ts";
 import type { LockedPackage } from "./lockfiles.ts";
 
 export const HOME = process.env.AIRLOCK_HOME ?? join(homedir(), ".airlock");
@@ -25,6 +24,7 @@ export const SERVER = process.env.AIRLOCK_SERVER ?? "http://localhost:8787";
 const PUBLIC_KEY = process.env.AIRLOCK_PUBLIC_KEY ?? "";
 const CACHE = join(HOME, "verdicts.json");
 const WAIT_MS = 30 * 60_000;
+const LOOKUP_TIMEOUT_MS = 5_000;
 /** The browser slows a tab that the user does not look at. After this time with no progress, the scan runs here. */
 const STALL_MS = 2 * 60_000;
 
@@ -59,8 +59,15 @@ function openBrowser(url: string) {
 
 /** Verdicts from the server for these hashes, by prefix, with a valid signature when there is a public key. */
 async function serverVerdicts(integrities: string[]) {
+  if (!integrities.length) return new Map<string, Verdict>();
   const prefixes = [...new Set(integrities.map((i) => i.slice(0, PREFIX_LENGTH)))];
-  const { verdicts } = await api<{ verdicts: Known[] }>(SERVER, "/api/lookup", { prefixes });
+  const { verdicts } = await api<{ verdicts: Known[] }>(
+    SERVER,
+    "/api/lookup",
+    { prefixes },
+    {},
+    AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+  );
   const wanted = new Set(integrities);
   const out = new Map<string, Verdict>();
   for (const k of verdicts) {
@@ -182,17 +189,19 @@ export async function check(locked: LockedPackage[]): Promise<Checked> {
     }
   };
   const tarballs = packages.filter((p) => p.file && !p.verdict);
+  const hints = registry.map(scanPackage);
   if (tarballs.length) {
     log(
       `Scanning ${tarballs.length} local tarball${tarballs.length === 1 ? "" : "s"} on this computer.`,
     );
+    const { scanHere } = await import("../node.ts");
     const files: Record<string, Uint8Array> = {};
     const list = tarballs.map((p, i) => {
       const spec = `${LOCAL_DIR}/${i}.tgz`;
       files[spec] = readFileSync(p.file ?? "");
       return { spec, integrity: p.integrity };
     });
-    apply(await scanHere({ packages: list, files, onStep: (s) => log(`  ${s}`) }), tarballs);
+    apply(await scanHere({ packages: list, files, hints, onStep: (s) => log(`  ${s}`) }), tarballs);
   }
 
   const unknown = registry.filter((p) => !p.verdict);
@@ -218,8 +227,10 @@ export async function check(locked: LockedPackage[]): Promise<Checked> {
     let report = session ? await waitForBrowser(session.id, url ?? "") : null;
     if (!report) {
       log("The scan runs on this computer.");
+      const { scanHere } = await import("../node.ts");
       report = await scanHere({
         packages: unknown.map(scanPackage),
+        hints,
         onStep: (s) => log(`  ${s}`),
       });
     }
@@ -228,19 +239,30 @@ export async function check(locked: LockedPackage[]): Promise<Checked> {
     for (const p of unknown) if (!p.verdict) p.verdict = report.verdict;
   }
 
+  let dirty = false;
   for (const p of packages) {
     const key = p.integrity || p.scanned;
     if (p.verdict && key) {
-      cache[key] = {
+      const prev = cache[key];
+      const next = {
         name: p.name,
         version: p.version,
         verdict: p.verdict,
         rules: RULES_VERSION,
         ...(p.details && { details: p.details }),
       };
+      if (
+        !prev ||
+        prev.verdict !== next.verdict ||
+        prev.rules !== next.rules ||
+        Boolean(prev.details) !== Boolean(next.details)
+      ) {
+        cache[key] = next;
+        dirty = true;
+      }
     }
   }
-  writeCache(cache);
+  if (dirty) writeCache(cache);
   for (const p of packages.filter((p) => p.unchecked)) {
     log(`NOT CHECKED  ${p.name} (${p.unchecked === "git" ? "from Git" : "from a URL"})`);
   }

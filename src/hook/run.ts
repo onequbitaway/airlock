@@ -14,7 +14,13 @@ import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { Verdict } from "../core/report.ts";
 import { check, HOME, log } from "./check.ts";
-import { type LockedPackage, parseBunLock, parseNpmLock, parsePnpmLock } from "./lockfiles.ts";
+import {
+  type LockedPackage,
+  matchesPlatform,
+  parseBunLock,
+  parseNpmLock,
+  parsePnpmLock,
+} from "./lockfiles.ts";
 import { MANAGERS } from "./managers.ts";
 import { plan, type Tool } from "./plan.ts";
 
@@ -143,9 +149,12 @@ export async function run(tool: Tool, args: string[]): Promise<number> {
       for (const { file, data } of saved)
         data ? writeFileSync(file, data) : rmSync(file, { force: true });
     };
-    if (p.resolve) {
+    const frozen =
+      existsSync(lockfile) && (args.includes("--frozen-lockfile") || args.includes("--immutable"));
+    if (p.resolve && !frozen) {
       log(`${tool} makes the lockfile. No package code runs.`);
-      const r = spawnSync(findReal(tool), [...args, ...p.resolve], {
+      const extra = p.resolve.filter((flag) => !args.includes(flag));
+      const r = spawnSync(findReal(tool), [...args, ...extra], {
         stdio: ["inherit", "ignore", "inherit"],
       });
       if (r.status !== 0) {
@@ -154,9 +163,15 @@ export async function run(tool: Tool, args: string[]): Promise<number> {
       }
     }
     if (existsSync(lockfile)) {
-      locked = withFiles(m.parse(readFileSync(lockfile, "utf8")), p.root);
+      const parsed = withFiles(m.parse(readFileSync(lockfile, "utf8")), p.root);
+      const forced = args.includes("--force") || args.includes("-f");
+      locked = forced ? parsed : parsed.filter((pkg) => matchesPlatform(pkg));
+      const skipped = parsed.length - locked.length;
+      if (skipped > 0) {
+        log(`Skipped ${skipped} package${skipped === 1 ? "" : "s"} for other platforms.`);
+      }
       const pkg = join(p.root, "package.json");
-      if (!locked.length && existsSync(pkg) && dependencySpecs(pkg).length) {
+      if (!parsed.length && existsSync(pkg) && dependencySpecs(pkg).length) {
         restore();
         log(
           `Airlock cannot read ${lockfile}. It stopped the command. To run it anyway, set AIRLOCK_FORCE=1.`,

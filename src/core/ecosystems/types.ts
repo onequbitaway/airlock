@@ -38,8 +38,15 @@ export interface Guest {
   user(cmd: string, env?: Record<string, string>): Promise<ExecResult>;
   /** Write a file as root, readable by all. */
   write(path: string, data: string): Promise<unknown>;
+  /** Extract an uncompressed tar archive into `dir` and chown it to the guest user. */
+  extract(dir: string, tar: Uint8Array): Promise<void>;
   /** The environment variables that hold fake secrets. */
   watched: string[];
+  /** Host-side files provided to the scan, by guest path. */
+  files?: Readonly<Record<string, string | Uint8Array>>;
+  /** Already-known packages from the same lockfile, used as version hints for transitive deps. */
+  hints?: readonly ScanPackage[];
+  signal?: AbortSignal;
   /** Make a project directory that looks real, and give its path. */
   project(name: string, files?: Record<string, string>): Promise<string>;
   step(text: string): void;

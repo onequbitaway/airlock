@@ -14,7 +14,6 @@ import { SERVER } from "./hook/check.ts";
 import { init, uninstall } from "./hook/init.ts";
 import { TOOLS, type Tool } from "./hook/plan.ts";
 import { run } from "./hook/run.ts";
-import { scanHere } from "./node.ts";
 
 const HELP = `Usage: airlock <command>
 
@@ -86,6 +85,7 @@ async function scanCommand(args: string[]) {
     files[guest] = readFileSync(spec);
     return { spec: guest, ecosystem };
   });
+  const { scanHere } = await import("./node.ts");
   const report = await scanHere({
     packages,
     files,
@@ -104,6 +104,7 @@ async function shellCommand([url = "", ...args]: string[]) {
   if (!res.ok) fail(`${url}: HTTP ${res.status}`);
   const script = new Uint8Array(await res.arrayBuffer());
   const guest = `${LOCAL_DIR}/install.sh`;
+  const { scanHere } = await import("./node.ts");
   const report = await scanHere({
     packages: [{ spec: guest, ecosystem: "sh" }],
     files: { [guest]: script },
@@ -137,6 +138,7 @@ async function scanner(args: string[]) {
     process.env.AIRLOCK_SIGNING_KEY ?? fail("set AIRLOCK_SIGNING_KEY (run airlock keygen)");
   const auth = { authorization: `Bearer ${token}` };
   const once = args.includes("--once");
+  const { scanHere } = await import("./node.ts");
   const scanAndSave = async (packages: SessionPackage[]) => {
     console.error(`> Scanning ${packages.map(specOf).join(", ")}`);
     const report = await scanHere({

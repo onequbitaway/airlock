@@ -15,6 +15,53 @@ export interface LockedPackage {
   hashes?: string[];
   /** A requirement with no exact version. The scan resolves it. */
   spec?: string;
+  /** Platform constraints from the lockfile (e.g. `os: ["darwin"]`, `cpu: ["arm64"]`). */
+  os?: string[];
+  cpu?: string[];
+}
+
+function matchesConstraint(list: string[] | undefined, actual: string): boolean {
+  if (!list?.length) return true;
+  const pos = list.filter((x) => !x.startsWith("!"));
+  const neg = list.filter((x) => x.startsWith("!")).map((x) => x.slice(1));
+  if (neg.includes(actual)) return false;
+  return !pos.length || pos.includes(actual);
+}
+
+/** Whether a locked package's `os` and `cpu` fields allow installing on this machine. */
+export function matchesPlatform(
+  pkg: Pick<LockedPackage, "os" | "cpu">,
+  platform: string = process.platform,
+  arch: string = process.arch,
+): boolean {
+  return matchesConstraint(pkg.os, platform) && matchesConstraint(pkg.cpu, arch);
+}
+
+function yamlList(block: string, field: string): string[] | undefined {
+  const inline = new RegExp(`^\\s+${field}:\\s*\\[([^\\]]+)\\]`, "m").exec(block)?.[1];
+  if (inline) {
+    const items = inline
+      .split(",")
+      .map((s) => s.trim().replace(/^['"]|['"]$/g, ""))
+      .filter(Boolean);
+    return items.length ? items : undefined;
+  }
+  const multi = new RegExp(`^\\s+${field}:\\s*\\n((?:\\s+-\\s+[^\\n]+\\n?)+)`, "m").exec(
+    block,
+  )?.[1];
+  if (multi) {
+    const items = multi
+      .split("\n")
+      .map((line) =>
+        line
+          .replace(/^\s*-\s+/, "")
+          .trim()
+          .replace(/^['"]|['"]$/g, ""),
+      )
+      .filter(Boolean);
+    return items.length ? items : undefined;
+  }
+  return undefined;
 }
 
 const REGISTRIES = /^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//;
@@ -49,6 +96,8 @@ interface NpmEntry {
   integrity?: string;
   resolved?: string;
   link?: boolean;
+  os?: string[];
+  cpu?: string[];
   dependencies?: Record<string, NpmEntry>;
 }
 
@@ -63,7 +112,14 @@ export function parseNpmLock(text: string): LockedPackage[] {
     if (e.link || !e.version) return;
     const source = sourceOf(e.resolved ?? e.version);
     if (!e.integrity && !source.unchecked) return;
-    out.push({ name: e.name ?? name, version: e.version, integrity: e.integrity ?? "", ...source });
+    out.push({
+      name: e.name ?? name,
+      version: e.version,
+      integrity: e.integrity ?? "",
+      ...source,
+      ...(e.os?.length && { os: e.os }),
+      ...(e.cpu?.length && { cpu: e.cpu }),
+    });
   };
   if (lock.packages) {
     for (const [key, e] of Object.entries(lock.packages)) {
@@ -97,12 +153,15 @@ export function parsePnpmLock(text: string): LockedPackage[] {
       const source = /type: git|repo:/.test(block)
         ? { unchecked: "git" as const }
         : sourceOf(tarball ?? ref);
+      const os = yamlList(block, "os");
+      const cpu = yamlList(block, "cpu");
+      const platform = { ...(os && { os }), ...(cpu && { cpu }) };
       if (source.file) {
         const version = /^\s+version: '?([^'\s]+)/m.exec(block)?.[1] ?? "local";
-        return integrity ? [{ name, version, integrity, file: source.file }] : [];
+        return integrity ? [{ name, version, integrity, file: source.file, ...platform }] : [];
       }
-      if (source.unchecked) return [{ name, version: ref, integrity, ...source }];
-      return /^\d/.test(ref) && integrity ? [{ name, version: ref, integrity }] : [];
+      if (source.unchecked) return [{ name, version: ref, integrity, ...source, ...platform }];
+      return /^\d/.test(ref) && integrity ? [{ name, version: ref, integrity, ...platform }] : [];
     }),
   );
 }

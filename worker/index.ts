@@ -141,20 +141,23 @@ const chunks = <T>(list: T[]) =>
 
 /** The verdicts whose hash starts with one of the prefixes. The client finds its own hashes in them. */
 async function lookup(env: Env, prefixes: string[]) {
-  const out: Known[] = [];
-  for (const part of chunks([...new Set(prefixes)])) {
+  const parts = chunks([...new Set(prefixes)]);
+  if (!parts.length) return [];
+  const stmts = parts.map((part) => {
     const where = part.map(() => "(integrity >= ? AND integrity < ?)").join(" OR ");
-    const { results } = await env.DB.prepare(
+    return env.DB.prepare(
       `SELECT integrity, verdict, rules, signature, scanned_at FROM verdicts WHERE rules >= ${RULES_VERSION} AND (${where})`,
-    )
-      .bind(...part.flatMap((p) => [p, `${p}\uffff`]))
-      .all<{
-        integrity: string;
-        verdict: Known["verdict"];
-        rules: number;
-        signature: string | null;
-        scanned_at: string;
-      }>();
+    ).bind(...part.flatMap((p) => [p, `${p}\uffff`]));
+  });
+  const batches = await env.DB.batch<{
+    integrity: string;
+    verdict: Known["verdict"];
+    rules: number;
+    signature: string | null;
+    scanned_at: string;
+  }>(stmts);
+  const out: Known[] = [];
+  for (const { results } of batches) {
     for (const r of results) {
       out.push({
         integrity: r.integrity,
