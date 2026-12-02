@@ -183,6 +183,19 @@ Airlock lets all other commands, for example `npm run build`, go to the tool wit
 Airlock cannot scan a package from Git or from a URL that is not the registry.
 It shows these packages as "not checked", and it asks you before the command continues.
 
+A lockfile can have packages for other operating systems and CPUs, for example `@esbuild/win32-x64`.
+The package manager does not install these packages on your computer, so Airlock does not scan them.
+The report shows them as "not installed".
+On a Mac with Apple silicon, Airlock also scans the packages for x64, because Rosetta can run them.
+
+Airlock scans the packages for all platforms if the package manager can install packages for a different platform.
+These settings cause this:
+
+- The `--os`, `--cpu`, `--libc` and `--force` options.
+- The `npm_config_os`, `npm_config_cpu`, `npm_config_libc` and `npm_config_force` variables.
+- `os`, `cpu`, `libc` or `force` in `.npmrc`, `bunfig.toml` or the pnpm `rc` file.
+- `supportedArchitectures` in `package.json`, `pnpm-workspace.yaml` or `.yarnrc.yml`.
+
 > **Note:** bun older than 1.2 writes `bun.lockb`, which Airlock cannot read.
 > To make `bun.lock`, run `bun install --save-text-lockfile` one time.
 
