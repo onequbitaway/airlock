@@ -193,7 +193,15 @@ interface PackumentVersion {
   dist?: { tarball?: string; integrity?: string };
   os?: string[];
   cpu?: string[];
+  libc?: string[];
 }
+
+/** Whether a version can install in the guest: Alpine Linux (musl) on arm64. */
+const fitsGuest = (v: PackumentVersion | undefined) =>
+  !v ||
+  (matchesGuestPlatform(v.os, "linux") &&
+    matchesGuestPlatform(v.cpu, "arm64") &&
+    matchesGuestPlatform(v.libc, "musl"));
 
 interface Packument {
   "dist-tags"?: Record<string, string>;
@@ -455,26 +463,26 @@ export const npm: Ecosystem = {
       optional: boolean,
     ): Promise<string | undefined> => {
       if (SKIP_RANGE.test(range)) return undefined;
-      if (EXACT_SEMVER.test(range)) return range;
-      const hints = hintVersions.get(depName);
-      if (hints) {
-        const match = [...hints]
-          .filter((v) => satisfies(v, range))
-          .sort((a, b) => {
-            const sa = parseSemver(a);
-            const sb = parseSemver(b);
-            return sa && sb ? cmpSemver(sb, sa) : b.localeCompare(a);
-          })[0];
-        if (match) return match;
-      }
-      const doc = await fetchPackument(depName);
-      const versions = Object.values(doc.versions ?? {}).filter((v) => {
-        if (!satisfies(v.version, range)) return false;
-        if (optional) {
-          return matchesGuestPlatform(v.os, "linux") && matchesGuestPlatform(v.cpu, "arm64");
-        }
-        return true;
+      const pick = EXACT_SEMVER.test(range)
+        ? range
+        : [...(hintVersions.get(depName) ?? [])]
+            .filter((v) => satisfies(v, range))
+            .sort((a, b) => {
+              const sa = parseSemver(a);
+              const sb = parseSemver(b);
+              return sa && sb ? cmpSemver(sb, sa) : b.localeCompare(a);
+            })[0];
+      if (pick && !optional) return pick;
+      // Optional dependencies are often binaries for one platform (esbuild, rollup, swc). The
+      // abbreviated packument tells if a version fits the guest, so Airlock does not download the others.
+      const doc = await fetchPackument(depName).catch((error) => {
+        if (pick) return undefined;
+        throw error;
       });
+      if (pick) return !doc || fitsGuest(doc.versions?.[pick]) ? pick : undefined;
+      const versions = Object.values(doc?.versions ?? {}).filter(
+        (v) => satisfies(v.version, range) && (!optional || fitsGuest(v)),
+      );
       versions.sort((a, b) => {
         const sa = parseSemver(a.version);
         const sb = parseSemver(b.version);

@@ -323,6 +323,10 @@ input:focus {
   --c: var(--green);
 }
 
+.skipped {
+  --c: var(--faint);
+}
+
 .scanning,
 .info {
   --c: var(--blue);

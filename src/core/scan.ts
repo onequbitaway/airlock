@@ -37,6 +37,20 @@ export interface BootSetup {
   setup: string[];
 }
 
+/** A file in a cached guest image. It holds the key of the image, so Airlock can find a damaged image. */
+export const IMAGE_STAMP = "/etc/airlock-image";
+
+/** The shell command that installs the tools and makes the user. A cached guest image runs it one time. */
+export function toolsCommand({ apk, setup }: BootSetup): string {
+  return [
+    "v=$(cut -d. -f1,2 /etc/alpine-release)",
+    `printf 'http://${ALPINE_CDN}/alpine/v%s/main\\nhttp://${ALPINE_CDN}/alpine/v%s/community\\n' $v $v > /etc/apk/repositories`,
+    `apk add -q --no-cache ${apk.join(" ")}`,
+    ...setup,
+    `adduser -D -s /bin/sh -g 'Alex Rivera' ${USER}`,
+  ].join(" && ");
+}
+
 export type BootResult =
   | KernelHandle
   | { vm: KernelHandle; prepared?: boolean; close?: () => void };
@@ -225,14 +239,7 @@ export async function scan(opts: ScanOptions): Promise<Report> {
       step("Installing tools");
       await sh(
         "Setup",
-        [
-          "v=$(cut -d. -f1,2 /etc/alpine-release)",
-          `printf 'http://${ALPINE_CDN}/alpine/v%s/main\\nhttp://${ALPINE_CDN}/alpine/v%s/community\\n' $v $v > /etc/apk/repositories`,
-          `apk add -q --no-cache ${apk.join(" ")}`,
-          ...setup,
-          `adduser -D -s /bin/sh -g 'Alex Rivera' ${USER}`,
-          "hostname devbox && echo devbox > /etc/hostname",
-        ].join(" && "),
+        `${toolsCommand({ apk, setup })} && hostname devbox && echo devbox > /etc/hostname`,
       );
     }
 
@@ -256,7 +263,9 @@ export async function scan(opts: ScanOptions): Promise<Report> {
     await sh(
       "Guest files",
       [
-        ...(prepared ? ["hostname devbox && echo devbox > /etc/hostname"] : []),
+        ...(prepared
+          ? [`rm -f ${IMAGE_STAMP}`, "hostname devbox && echo devbox > /etc/hostname"]
+          : []),
         `mkdir -p ${TRACE_DIR} ${STEP_DIR} ${ENV_TRAP_DIR} ${LOCAL_DIR}`,
         `chmod 700 ${TRACE_DIR} && chmod 1777 ${STEP_DIR}`,
         "tar -xf - -C /",

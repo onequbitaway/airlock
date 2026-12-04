@@ -10,7 +10,7 @@ import {
 import { nameOf } from "../src/core/scan.ts";
 import { icon } from "./icons.ts";
 
-type Status = Verdict | "scanning" | "unchecked";
+type Status = Verdict | "scanning" | "unchecked" | "skipped";
 
 const SERVER = location.origin;
 const VERDICTS: Record<Verdict, { title: string; text: string }> = {
@@ -38,12 +38,21 @@ const LABELS: Record<string, string> = {
   clean: "Clean",
   scanning: "Scanning",
   unchecked: "Not checked",
+  skipped: "Not installed",
   critical: "Critical",
   high: "High",
   medium: "Medium",
   info: "Info",
 };
-const ORDER: Status[] = ["malicious", "suspicious", "review", "unchecked", "scanning", "clean"];
+const ORDER: Status[] = [
+  "malicious",
+  "suspicious",
+  "review",
+  "unchecked",
+  "scanning",
+  "clean",
+  "skipped",
+];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -125,12 +134,15 @@ function networkRows(events: NetEvent[]) {
 }
 
 function statusOf(p: SessionPackage, r: PackageReport | undefined): Status {
-  if (p.unchecked) return "unchecked";
+  if (p.unchecked) return p.unchecked === "platform" ? "skipped" : "unchecked";
   return r?.verdict ?? p.verdict ?? "scanning";
 }
 
 function sourceOf(p: SessionPackage, r: PackageReport | undefined) {
-  if (p.unchecked) return p.unchecked === "git" ? "Git: not scanned" : "URL: not scanned";
+  if (p.unchecked)
+    return { git: "Git: not scanned", url: "URL: not scanned", platform: "Other platform" }[
+      p.unchecked
+    ];
   if (r) return "Scanned now";
   if (p.source === "server") return "Known to Airlock";
   if (p.source === "local") return "Your computer";
@@ -211,7 +223,9 @@ function render(session: Session, steps: string[], pending: boolean, mine: boole
     (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.p.name.localeCompare(b.p.name),
   );
   const verdicts = rows.flatMap(({ status }) =>
-    status === "scanning" ? [] : [status === "unchecked" ? "review" : status],
+    status === "scanning" || status === "skipped"
+      ? []
+      : [status === "unchecked" ? "review" : status],
   );
   const verdict = worst(verdicts as Verdict[]);
   const days = session.report?.days ?? 30;
@@ -280,11 +294,29 @@ function render(session: Session, steps: string[], pending: boolean, mine: boole
       ),
     );
 
-  const bad = rows.filter((x) => x.status !== "clean");
-  const clean = rows.filter((x) => x.status === "clean");
+  const bad = rows.filter((x) => x.status !== "clean" && x.status !== "skipped");
+  const group = (st: "clean" | "skipped", text: string) => {
+    const list = rows.filter((x) => x.status === st);
+    return (
+      list.length > 0 &&
+      h(
+        "details",
+        "row group",
+        h(
+          "summary",
+          "cells",
+          icon("chevron", "caret"),
+          status(st),
+          h("span", "", `${list.length} ${text}${list.length === 1 ? "" : "s"}`),
+        ),
+        h("div", "", ...list.map(({ p, r }) => packageRow(p, r, days))),
+      )
+    );
+  };
+  const clean = rows.filter((x) => x.status === "clean").length;
   const table = panel(
     "Packages",
-    `${bad.length} flagged · ${clean.length} clean`,
+    `${bad.length} flagged · ${clean} clean`,
     h(
       "div",
       "table",
@@ -299,19 +331,8 @@ function render(session: Session, steps: string[], pending: boolean, mine: boole
         ),
       ),
       ...bad.map(({ p, r }) => packageRow(p, r, days)),
-      clean.length > 0 &&
-        h(
-          "details",
-          "row group",
-          h(
-            "summary",
-            "cells",
-            icon("chevron", "caret"),
-            status("clean"),
-            h("span", "", `${clean.length} clean package${clean.length === 1 ? "" : "s"}`),
-          ),
-          h("div", "", ...clean.map(({ p, r }) => packageRow(p, r, days))),
-        ),
+      group("clean", "clean package"),
+      group("skipped", "package for another platform"),
     ),
   );
 

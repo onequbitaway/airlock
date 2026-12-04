@@ -16,8 +16,8 @@ export interface SessionPackage {
   verdict?: Verdict;
   /** Where the verdict came from: the cache or a scan on the computer of the user, or the server. */
   source?: "local" | "server";
-  /** Airlock cannot scan this package: it comes from Git or from a URL. */
-  unchecked?: "git" | "url";
+  /** Airlock does not scan this package: it comes from Git or from a URL, or it is for another platform. */
+  unchecked?: "git" | "url" | "platform";
   /** What a scan on the computer of the user found. */
   details?: Details;
 }
